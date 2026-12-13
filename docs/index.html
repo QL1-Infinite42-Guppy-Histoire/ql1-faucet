@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QL1 Faucet</title>
+<meta name="description" content="A simple faucet that gives away free QOM, the coin of QL1. Retro-styled alternate front end for the community 42 / QL1 faucet, in the spirit of the legendary 2010 Bitcoin faucet.">
+<style>
+  /* Deliberately plain, early-web styling — a homage to the legendary
+     2010 Bitcoin faucet. No cards, no gradients, no framework. */
+  body {
+    font-family: "Times New Roman", Times, serif;
+    background: #ffffff;
+    color: #000000;
+    max-width: 660px;
+    margin: 24px auto 40px auto;
+    padding: 0 14px;
+    line-height: 1.45;
+    font-size: 17px;
+  }
+  a { color: #0000ee; }
+  a:visited { color: #551a8b; }
+  h1 { text-align: center; font-size: 32px; margin: 8px 0 4px 0; }
+  .tagline { text-align: center; margin: 0 0 6px 0; }
+  hr { border: none; border-top: 1px solid #000; margin: 14px 0; }
+  .status { font-weight: bold; }
+  .mono { font-family: "Courier New", monospace; font-size: 14px; word-break: break-all; }
+  form { margin: 14px 0; }
+  input[type="text"] {
+    font-family: "Courier New", monospace;
+    font-size: 15px;
+    width: 100%;
+    max-width: 460px;
+    padding: 3px 4px;
+    margin: 4px 0 8px 0;
+  }
+  button {
+    font-family: inherit;
+    font-size: 17px;
+    padding: 2px 14px;
+    cursor: pointer;
+  }
+  button:disabled { cursor: default; color: #666; }
+  .result { margin: 10px 0; }
+  .result.err { color: #b00000; }
+  .small { font-size: 14px; }
+  .foot { font-size: 14px; color: #333; }
+</style>
+</head>
+<body>
+
+<h1 id="title">The QL1 Faucet</h1>
+<p class="tagline" id="tagline">Get some free QOM!</p>
+
+<hr>
+
+<p id="intro">This faucet gives away <b>free QOM</b> to help people get started. No account, no catch — enter your address, press the button, and the coins are on their way.</p>
+
+<p class="status" id="statusLine">Loading…</p>
+<p id="stockLine"></p>
+<p><span id="walletLabel">Faucet wallet (send QOM here to refill it):</span><br>
+<span class="mono" id="faucetAddr">—</span></p>
+
+<hr>
+
+<form id="claimForm">
+  <label for="addrInput" id="addrLabel">Your QL1 address:</label><br>
+  <input type="text" id="addrInput" placeholder="0x…" autocomplete="off" spellcheck="false"><br>
+  <button type="submit" id="claimBtn">Get some!</button>
+</form>
+<p class="result" id="resultLine"></p>
+
+<hr>
+
+<h2 id="rulesTitle">Rules</h2>
+<ul id="rulesList">
+  <li>One claim per address every <b>7 days</b>, and one claim per network (IP address) every <b>24 hours</b>.</li>
+  <li>If your address already holds <b>one claim's worth of QOM or more</b>, please leave these coins for someone new.</li>
+  <li>At most <b>100 claims a day</b>. When the faucet runs dry, it stops until somebody refills it.</li>
+  <li><b>Never enter a private key or recovery phrase anywhere.</b> This page only needs your public address — anyone asking for a key or phrase is a scam.</li>
+</ul>
+
+<hr>
+
+<p class="foot" id="footNote">This is a retro-styled front end for the same QL1 faucet as the <a href="https://ql1-infinite42-guppy-histoire.github.io/42-faucet/en.html">main faucet page</a> (42 Chain &amp; QL1) — same wallet, same rules. A community project, not affiliated with the chain operators. Source: <a href="https://github.com/QL1-Infinite42-Guppy-Histoire/ql1-faucet">GitHub</a> (MIT). Explorer: <a href="https://scan.qom.network">scan.qom.network</a>.</p>
+
+<script>
+"use strict";
+// QL1-only retro front end for the community faucet. It talks to the
+// same Worker as the main pages (42-faucet repo, docs/app.js), with
+// the chain fixed to "ql1" and the token fixed to "native" (QOM).
+// All amounts and state come from the Worker's /status — nothing is
+// hardcoded. There is no claim-history display, by design.
+// English only, by design.
+const CONFIG = {
+  WORKER_URL: "https://42-faucet.nepicobsv.workers.dev",
+  CHAIN: "ql1",
+  TOKEN: "native",
+  EXPLORER: "https://scan.qom.network",
+};
+
+const T = {
+  pageTitle: "QL1 Faucet",
+  title: "The QL1 Faucet",
+  tagline: "Get some free QOM!",
+  intro: "This faucet gives away <b>free QOM</b> to help people get started. QOM is the coin of QL1, a new digital currency. No account, no catch — enter your address below, press the button, and the coins are on their way. Please take only what you need, and leave some for the next person.",
+  loading: "Loading…",
+  ready: (amount) => `The faucet is open — one claim is ${amount} QOM.`,
+  notReady: "This faucet is still being set up. Please come back later.",
+  faucetLow: (bal) => `The faucet is low on funds (${bal} QOM left) and is paused. Please try again later.`,
+  statusError: "Could not reach the faucet server. Please reload the page.",
+  stock: (bal, n) => `Faucet balance: ${bal} QOM (about ${n} claims left).`,
+  walletLabel: "Faucet wallet (send QOM here to refill it):",
+  addrLabel: "Your QL1 address:",
+  claimBtn: "Get some!",
+  rulesTitle: "Rules",
+  rules: [
+    "One claim per address every <b>7 days</b>, and one claim per network (IP address) every <b>24 hours</b>.",
+    "If your address already holds <b>one claim's worth of QOM or more</b>, please leave these coins for someone new.",
+    "At most <b>100 claims a day</b>. When the faucet runs dry, it stops until somebody refills it.",
+    "<b>Never enter a private key or recovery phrase anywhere.</b> This page only needs your public address — anyone asking for a key or phrase is a scam.",
+  ],
+  invalidAddress: "That doesn't look like a valid address. Check it and try again.",
+  sending: "Sending…",
+  sent: (amount) => `Sent ${amount} QOM!`,
+  viewTx: "View the transaction",
+  err_address_cooldown: (h) => `This address already claimed recently. You can claim again in about ${h}.`,
+  err_ip_cooldown: (h) => `This network already claimed recently. Please try again in about ${h}.`,
+  err_balance_too_high: (amount) => `This address already holds ${amount} QOM or more — please leave these coins for someone new.`,
+  err_daily_limit: "Today's 100 claims are used up. Please come back tomorrow.",
+  err_faucet_low: "The faucet is low on funds and has paused. Please try again later.",
+  err_not_ready: "This faucet is still being set up. Please come back later.",
+  err_generic: "Something went wrong. Please try again in a moment.",
+  hoursUnit: (h) => (h >= 48 ? `${Math.round(h / 24)} days` : `${h} hours`),
+  foot: "This is a retro-styled front end for the same QL1 faucet as the <a href=\"https://ql1-infinite42-guppy-histoire.github.io/42-faucet/en.html\">main faucet page</a> (42 Chain &amp; QL1) — same wallet, same rules. A community project, not affiliated with the chain operators. Source: <a href=\"https://github.com/QL1-Infinite42-Guppy-Histoire/ql1-faucet\">GitHub</a> (MIT). Explorer: <a href=\"https://scan.qom.network\">scan.qom.network</a>.",
+};
+
+let lastStatus = null;
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  status: $("statusLine"), stock: $("stockLine"), faucetAddr: $("faucetAddr"),
+  addr: $("addrInput"), claimBtn: $("claimBtn"), result: $("resultLine"),
+};
+
+// QOM amounts arrive as plain integer strings (0 decimals). Accept only
+// a plain non-negative decimal string; group thousands for display.
+function fmtDisplay(raw) {
+  const s = String(raw === null || raw === undefined ? "" : raw).trim();
+  if (!/^\d+(\.\d+)?$/.test(s)) return "—";
+  const parts = s.split(".");
+  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return parts.join(".");
+}
+
+function setResult(text, isErr) {
+  els.result.textContent = text || "";
+  els.result.className = "result" + (isErr ? " err" : "");
+}
+
+function applyText() {
+  const t = T;
+  document.title = t.pageTitle;
+  $("title").textContent = t.title;
+  $("tagline").textContent = t.tagline;
+  $("intro").innerHTML = t.intro;
+  $("walletLabel").textContent = t.walletLabel;
+  $("addrLabel").textContent = t.addrLabel;
+  els.claimBtn.textContent = t.claimBtn;
+  $("rulesTitle").textContent = t.rulesTitle;
+  const ul = $("rulesList");
+  ul.textContent = "";
+  for (const r of t.rules) {
+    const li = document.createElement("li");
+    li.innerHTML = r;
+    ul.appendChild(li);
+  }
+  $("footNote").innerHTML = t.foot;
+}
+
+async function loadStatus() {
+  const t = T;
+  let data;
+  try {
+    const res = await fetch(
+      CONFIG.WORKER_URL + "/status?chain=" + CONFIG.CHAIN + "&token=" + CONFIG.TOKEN
+    );
+    data = await res.json();
+  } catch (e) {
+    els.status.textContent = t.statusError;
+    els.stock.textContent = "";
+    els.faucetAddr.textContent = "—";
+    els.claimBtn.disabled = true;
+    return;
+  }
+  if (!data || typeof data !== "object" || !("ready" in data)) {
+    els.status.textContent = t.err_generic;
+    els.stock.textContent = "";
+    els.faucetAddr.textContent = "—";
+    els.claimBtn.disabled = true;
+    return;
+  }
+  lastStatus = data;
+  if (!data.ready && data.reason === "not_ready") {
+    els.status.textContent = t.notReady;
+    els.stock.textContent = "";
+    els.faucetAddr.textContent = "—";
+    els.claimBtn.disabled = true;
+    return;
+  }
+  if (!data.ready && data.reason === "faucet_low") {
+    els.status.textContent = t.faucetLow(fmtDisplay(data.balance));
+  } else if (!data.ready && data.reason === "rpc_error") {
+    els.status.textContent = t.statusError;
+  } else if (data.ready) {
+    els.status.textContent = t.ready(fmtDisplay(data.claimAmount));
+  } else {
+    els.status.textContent = t.err_generic;
+  }
+  els.stock.textContent =
+    data.balance !== null && data.balance !== undefined && data.claimsLeft !== null && data.claimsLeft !== undefined
+      ? t.stock(fmtDisplay(data.balance), data.claimsLeft)
+      : "";
+  els.faucetAddr.textContent =
+    /^0x[0-9a-fA-F]{40}$/.test(String(data.faucetAddress || "")) ? String(data.faucetAddress) : "—";
+  els.claimBtn.disabled = !data.ready;
+}
+
+function explorerTxUrl(hash) {
+  return CONFIG.EXPLORER + "/tx/" + hash;
+}
+function errorMessage(data) {
+  const t = T;
+  const code = data && data.code;
+  if (code === "address_cooldown" || code === "ip_cooldown") {
+    const h = Math.max(1, Math.ceil((data.retryAfterSec || 0) / 3600));
+    return t["err_" + code](t.hoursUnit(h));
+  }
+  if (code === "balance_too_high") {
+    return t.err_balance_too_high(lastStatus ? fmtDisplay(lastStatus.claimAmount) : "");
+  }
+  return t["err_" + code] || t.err_generic;
+}
+
+async function claim(ev) {
+  ev.preventDefault();
+  const t = T;
+  const address = els.addr.value.trim();
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) {
+    setResult(t.invalidAddress, true);
+    return;
+  }
+  els.claimBtn.disabled = true;
+  setResult(t.sending, false);
+  try {
+    const res = await fetch(CONFIG.WORKER_URL + "/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chain: CONFIG.CHAIN, token: CONFIG.TOKEN, address, turnstileToken: "" }),
+    });
+    const data = await res.json();
+    if (data && data.ok) {
+      const hash = /^0x[0-9a-fA-F]{64}$/.test(String(data.txHash || "")) ? String(data.txHash) : "";
+      els.result.textContent = "";
+      els.result.className = "result";
+      els.result.appendChild(document.createTextNode(t.sent(fmtDisplay(data.amount)) + " "));
+      if (hash) {
+        const a = document.createElement("a");
+        a.href = explorerTxUrl(hash);
+        a.target = "_blank"; a.rel = "noopener";
+        a.textContent = t.viewTx;
+        els.result.appendChild(a);
+      }
+    } else {
+      setResult(errorMessage(data || {}), true);
+    }
+  } catch (e) {
+    setResult(t.err_generic, true);
+  } finally {
+    await loadStatus();
+  }
+}
+
+$("claimForm").addEventListener("submit", claim);
+
+applyText();
+loadStatus();
+</script>
+</body>
+</html>
